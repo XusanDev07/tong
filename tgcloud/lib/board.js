@@ -15,7 +15,7 @@ export async function readBoard(now) {
       .map(({ id, kind, request, target, targetTitle, choices, text, sendAt, status, error, createdAt }) => ({
         id, kind, targetTitle, choices: choices?.map((item) => item.title) ?? null, sendAt, status, error, at: createdAt,
         text: (status === 'sent' && target?.format ? plainHtml(text) : text) || null,
-        request: request || (target?.files?.length ? `${target.files.length} ta ${/\.(pdf|zip)$/i.test(target.files[0]) ? 'fayl' : 'rasm'}` : ''),
+        request: request || (target?.files?.length ? `${target.files.length} ta ${/\.(pdf|zip|md)$/i.test(target.files[0]) ? 'fayl' : 'rasm'}` : ''),
       })),
   };
 }

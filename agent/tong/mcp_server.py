@@ -39,7 +39,7 @@ TOOLS = [
           to="to'liq nom, @username yoki ref; egasining o'ziga (Saved Messages): me", text="tayyor matn, o'zgarishsiz ketadi; files bilan fayl izohi (1024 belgi)",
           format='stil kerak bo\'lsagina html: <a href="https://...">MR 205</a>, <b> <i> <u> <s>, <tg-spoiler>, <code>, '
                  '<pre><code class="language-python">, <blockquote>, <blockquote expandable>; matndagi < esa &lt;',
-          files='PNG, JPEG, PDF yoki zip to\'liq yo\'li, 10 tagacha: ["/home/u/a.pdf"]; bir nechtasi bitta albom, rasm va hujjat aralashmaydi, jami 100 MB',
+          files='PNG, JPEG, PDF, zip yoki md to\'liq yo\'li, 10 tagacha: ["/home/u/a.pdf"]; bir nechtasi bitta albom, rasm va hujjat aralashmaydi, jami 100 MB',
           hidden="true: rasmlar xira, bosganda ochiladi",
           send_at="2026-12-25 10:00, Toshkent vaqti; berilmasa darhol"),
     _tool("message_edit", "Egasining yuborilgan xabarini tahrirlaydi, darhol. message_send kabi: faqat egasining o'zi shu suhbatda aytsa. "

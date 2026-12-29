@@ -124,11 +124,11 @@ async def test_album(tg, more):
 
 async def test_nothing_leaves_when_one_file_is_wrong(tg):
     for name, data in (("secret.png", b"TOKEN=1"), ("empty.png", b""), ("big.png", PNG + b"0" * rich.PHOTO), ("a.pdf", PDF), ("soxta.pdf", b"TOKEN=1"),
-                       ("yarim.zip", ZIP[:-30]), ("hujjat.docx", ZIP)):
+                       ("yarim.zip", ZIP[:-30]), ("hujjat.docx", ZIP), ("ikkilik.md", ZIP), ("bosh.md", b" \n")):
         (tg.path / name).write_bytes(data)
     good, at = tg.files[0], lambda name: str(tg.path / name)
     for files, why in (([good, at("secret.png")], "Rasm emas"), ([good, at("empty.png")], "Rasm emas"), ([good, at("a.pdf")], "birga ketmaydi"), ([at("soxta.pdf")], "PDF emas"),
-                       ([at("yarim.zip")], "zip emas"), ([at("hujjat.docx")], "Faqat PNG"),
+                       ([at("yarim.zip")], "zip emas"), ([at("hujjat.docx")], "Faqat PNG"), ([at("ikkilik.md")], "matn emas"), ([at("bosh.md")], "matn emas"),
                        ([good, at("big.png")], "10 MB"), ([good, at("yoq.png")], "topilmadi"), ([str(tg.path)], "topilmadi"), (["0.dat"], "topilmadi"),
                        (tg.files, "10 tagacha"), (good, "ro'yxati")):
         with pytest.raises(rich.Bad, match=why):
@@ -158,6 +158,10 @@ async def test_documents(tg, monkeypatch):
         assert [item.message for item in album] == ["", text] and (album[1].entities or []) == marks and not album[0].entities
         assert all(isinstance(item.media, types.InputMediaDocument) for item in album)
     assert tg.client.uploaded[-1] == ("kod.ZIP", ZIP)
+
+    (tg.path / "README.md").write_text("# Sarlavha\n\no'zbekcha, кирилл 😀")
+    await tg.send(files=[*paths, str(tg.path / "README.md")])
+    assert tg.client.asked[-2].media.mime_type == "text/markdown" and tg.client.uploaded[-1][0] == "README.md"
 
     asked = len(tg.client.asked)
     with pytest.raises(rich.Bad, match="hidden"):

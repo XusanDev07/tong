@@ -32,7 +32,7 @@ Nothing listens for outside connections on your computer. The agent asks the bot
 | `chat_read` | Reads messages from one chat |
 | `chat_search` | Searches messages by word |
 | `file_read` | Opens a file from a message: shows images, saves PDFs, unpacks zips |
-| `message_send` | Sends a message as you, now or at a set time, with formatting and up to 10 files (PNG, JPEG, PDF, zip) |
+| `message_send` | Sends a message as you, now or at a set time, with formatting and up to 10 files (PNG, JPEG, PDF, zip, Markdown) |
 | `message_edit` | Replaces the text of a message you already sent |
 
 `message_send` and `message_edit` act at once, without a confirmation step. A message goes out only when the recipient's name matches exactly. Otherwise Claude gets a list of candidates and asks you.

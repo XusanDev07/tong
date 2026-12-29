@@ -209,6 +209,8 @@ test('izohsiz rasm: ketadi, ro\'yxatda soni ko\'rinadi, qayta urinsa bo\'ladi', 
   assert.deepEqual([shown.text, shown.request], [null, '2 ta rasm']);
   await push({ newDraft: { id: 'd3', status: 'approved', text: '', target: { id: '7', topic: null, title: 'Bekzod', files: ['/kod.ZIP'] }, targetTitle: 'Bekzod' } }, me);
   assert.equal((await readBoard(NOW)).drafts.find((row) => row.id === 'd3').request, '1 ta fayl');
+  await push({ newDraft: { id: 'd4', status: 'approved', text: '', target: { id: '7', topic: null, title: 'Bekzod', files: ['/a.md'] }, targetTitle: 'Bekzod' } }, me);
+  assert.equal((await readBoard(NOW)).drafts.find((row) => row.id === 'd4').request, '1 ta fayl');
   await push({ drafts: [{ id: 'd1', from: 'approved', status: 'sending' }] }, me);
   await push({ drafts: [{ id: 'd1', from: 'sending', status: 'failed', error: 'x' }] }, me);
   await press('d:retry:d1');

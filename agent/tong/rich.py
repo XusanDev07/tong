@@ -13,7 +13,7 @@ from telethon.tl import types
 ALBUM = 10
 PHOTO = 10_000_000
 DOCUMENTS = 100_000_000  # hamma fayl birga: ular xotirada turadi
-_DOCUMENTS = {".pdf": "application/pdf", ".zip": "application/zip"}
+_DOCUMENTS = {".pdf": "application/pdf", ".zip": "application/zip", ".md": "text/markdown"}
 _TAG = re.compile(r"<[^<>]*>")
 _OPEN = re.compile(r'<(?:(b|i|u|s|tg-spoiler|code|pre|blockquote)|(blockquote) (expandable)|(code) class="language-([\w+#.-]+)"|(a) href="(https?://[^\s"]+)")>')
 _CLOSE = re.compile(r"</(b|i|u|s|tg-spoiler|code|pre|blockquote|a)>")
@@ -97,6 +97,13 @@ def mime_of(name: str) -> str | None:
     return _DOCUMENTS.get(Path(name).suffix.lower())
 
 
+def _is_text(data: bytes) -> bool:
+    try:
+        return bool(data.decode().strip()) and b"\0" not in data
+    except UnicodeDecodeError:
+        return False
+
+
 def _named(path: Path, number: int, data: bytes) -> str:
     """Yuboriladigan nom. Turi mazmunidan tekshiriladi: `.png` deb nomlangan kalit fayli ketib qolmasin."""
     if data.startswith(b"\x89PNG\r\n\x1a\n"):
@@ -104,15 +111,16 @@ def _named(path: Path, number: int, data: bytes) -> str:
     if data.startswith(b"\xff\xd8\xff"):
         return f"{number}.jpg"
     kind = path.suffix.lower()
-    if kind == ".pdf" and data.startswith(b"%PDF-") or kind == ".zip" and zipfile.is_zipfile(io.BytesIO(data)):
+    if (kind == ".pdf" and data.startswith(b"%PDF-") or kind == ".zip" and zipfile.is_zipfile(io.BytesIO(data))
+            or kind == ".md" and _is_text(data)):
         return path.name
-    wrong = {".pdf": "PDF emas yoki bo'sh", ".zip": "zip emas, bo'sh yoki chala", ".png": "Rasm emas yoki bo'sh", ".jpg": "Rasm emas yoki bo'sh",
+    wrong = {".pdf": "PDF emas yoki bo'sh", ".zip": "zip emas, bo'sh yoki chala", ".md": "MD ichi matn emas yoki bo'sh", ".png": "Rasm emas yoki bo'sh", ".jpg": "Rasm emas yoki bo'sh",
              ".jpeg": "Rasm emas yoki bo'sh"}.get(kind, "Bu turdagi fayl ketmaydi")
-    raise Bad(f"{wrong}: {path}. Faqat PNG, JPEG, PDF va zip. Hech narsa yuborilmadi.")
+    raise Bad(f"{wrong}: {path}. Faqat PNG, JPEG, PDF, zip va md. Hech narsa yuborilmadi.")
 
 
 def attachments(paths: list[str]) -> list[io.BytesIO]:
-    """Fayllar xotiraga o'qiladi: tekshirilgan narsaning o'zi ketadi. Hammasi rasm yoki hammasi hujjat (PDF, zip)."""
+    """Fayllar xotiraga o'qiladi: tekshirilgan narsaning o'zi ketadi. Hammasi rasm yoki hammasi hujjat (PDF, zip, md)."""
     if not isinstance(paths, list) or not all(isinstance(path, str) for path in paths):
         raise Bad("files fayllar yo'li ro'yxati bo'lishi kerak")
     if len(paths) > ALBUM:
