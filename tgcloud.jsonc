@@ -1,0 +1,10 @@
+{
+  "$schema": "./node_modules/@tgcloud/cli/schema/tgcloud.json",
+  "static": { "source": "app/dist", "spa": true, "immutable": ["/assets/*"] },
+  // Vaqt UTC da, Toshkent = UTC+5. Jadval vazifalari bittalab ishlaydi: 08:30 ga boshqasi to'g'ri kelmasin.
+  "schedules": {
+    "collect-mcp": { "task": "collectMcp", "cron": "10,40 * * * *" },
+    "morning-digest": { "task": "morningDigest", "cron": "30 3 * * *" },
+    "cleanup": { "task": "cleanup", "cron": "0 22 * * *" }
+  }
+}

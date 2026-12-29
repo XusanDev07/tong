@@ -1,0 +1,5 @@
+# Daily report commitlari qaysi loyihalardan olinadi. Nusxa: cp projects.example.toml projects.toml
+
+[[project]]
+name = "Loyiha"
+path = "~/code/loyiha"

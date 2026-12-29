@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="uz">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Tong</title>
+    <link rel="preload" href="/src/fonts/onest-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="/src/app.css" />
+    <script>
+      // Birinchi chizish tarmoqni ham, React'ni ham kutmaydi: oxirgi holat shu yerda qo'yiladi
+      window.boot = {}
+      try { window.boot = JSON.parse(localStorage.getItem('tong:boot')) || {} } catch (e) {}
+      document.documentElement.dataset.theme = window.boot.theme || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
+    </script>
+    <script async src="https://telegram.org/js/telegram-web-app.js"></script>
+  </head>
+  <body>
+    <div id="root">
+      <header class="field" id="shell"><div class="field-paint"></div><div class="field-text"><h1></h1></div></header>
+      <script>
+        shell.dataset.mood = window.boot.mood || 'calm'
+        shell.querySelector('h1').innerText = (window.boot.headline || []).join('\n')
+      </script>
+    </div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
