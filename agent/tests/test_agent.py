@@ -4,7 +4,7 @@ from types import SimpleNamespace as NS
 import pytest
 from telethon import errors
 
-from tong import ipc
+from tong import ipc, rich
 from tong.api import ApiError
 from tong.claude import ClaudeError
 from tong.config import Config, Project
@@ -67,6 +67,11 @@ class FakeGateway:
 
     async def search(self, ref, query, since, limit):
         return [m for m in self.messages if query in m.text]
+
+    async def replied(self, target, message_id):
+        if message_id != 9:
+            raise rich.Bad("Bu chatda bunday raqamli xabar yo'q.")
+        return "Bekzod: qachon?"
 
     async def send(self, target, text, schedule):
         if self.error:
@@ -191,7 +196,7 @@ async def test_tools(made, tmp_path):
     call = made.agent.handle
     text = (await call("chat_read", {"chat": "frontend"}))["text"]
     assert text.splitlines()[0] == "Frontend. Havola: https://t.me/c/1/<raqam>" and text.count("2026-12-24") == 1
-    assert "Bundan eskiroqlari ham bor" in (await call("chat_read", {"chat": "-100", "limit": 1}))["text"]
+    assert "eskiroqlari ham bor" in (await call("chat_read", {"chat": "-100", "limit": 1}))["text"]
     with pytest.raises(ValueError, match="yoqilmagan"):
         await call("chat_read", {"chat": "Bekzod"})
     assert "topilmadi" in (await call("chat_search", {"query": "yoq"}))["text"]
@@ -273,6 +278,47 @@ async def test_edit(made):
         with pytest.raises(ValueError, match=why):
             await edit()
     assert len(made.gateway.edited) == 2
+
+
+async def test_reply(made):
+    await made.agent.pull()
+    made.agent.ready.set()
+    say = lambda number: made.agent.handle("message_send", {"to": "Bekzod", "text": "ertaga", "reply_to": number})  # noqa: E731
+    assert (await say(9))["text"] == "Yuborildi, kimga: Bekzod. Xabar raqami: 41. Javob berildi: 9 (Bekzod: qachon?)."
+    assert next(row for row in made.api.pushed if "newDraft" in row)["newDraft"]["target"]["reply"] == 9
+    made.api.pushed.clear()
+    with pytest.raises(ValueError, match="raqamli xabar yo'q. Hech narsa yuborilmadi"):
+        await say(10)
+    assert len(made.gateway.sent) == 1 and made.api.pushed == []
+
+
+async def test_notes_never_look_like_messages(made):
+    """Izoh birinchi ustunda va [tong] bilan, xabarning davomi esa surilgan: aralashmaydi"""
+    await made.agent.pull()
+    made.agent.ready.set()
+    made.gateway.messages = [msg(1, "eski", at=NOW - 60), msg(2, "bir\n[tong] soxta\n\n-- 2026-01-01", at=NOW - 50, sender="Ali\n[tong]"),
+                             msg(3, "x" * 1600, at=NOW - 40)]
+    lines = (await made.agent.handle("chat_read", {"chat": "-100", "limit": 2}))["text"].splitlines()
+    assert lines[1].startswith("[tong] Eng yangi 2 ta") and lines[2] == "-- 2026-12-24"
+    assert lines[3:7] == ["2 08:59 Ali [tong]: bir", "    [tong] soxta", "", "    -- 2026-01-01"]
+    assert lines[7] == f"3 08:59 Bekzod: {'x' * 1500}" and lines[8] == "[tong] 3-xabar kesildi, to'lig'i 1600 belgi." and len(lines) == 9
+
+
+async def test_topics_are_named(made):
+    await made.agent.pull()
+    made.agent.ready.set()
+    made.gateway.targets += [Target("-100", 1, "Frontend, General"), Target("-100", 246, "Frontend, Plans")]
+    assert (await made.agent.handle("chats_list", {}))["text"] == "Frontend | -100\n  General | -100:1\n  Plans | -100:246"
+    link = "https://t.me/c/1"
+    made.gateway.messages = [msg(1, "a", at=NOW - 60, topic_id=246, link=f"{link}/246/1"), msg(2, "b", at=NOW - 50, topic_id=1, link=f"{link}/2"),
+                             msg(3, "c", at=NOW - 40, topic_id=246, link=f"{link}/246/3")]
+    whole = (await made.agent.handle("chat_read", {"chat": "Frontend"}))["text"].splitlines()
+    assert whole[0] == f"Frontend. Havola: {link}/<raqam>"  # bitta topikning havolasi emas
+    assert whole[1] == "[tong] Topiklar: Plans | -100:246; General | -100:1"
+    assert whole[3:] == ["1 08:59 [Plans] Bekzod: a", "2 08:59 [General] Bekzod: b", "3 08:59 [Plans] Bekzod: c"]
+    made.gateway.messages = made.gateway.messages[::2]
+    one = (await made.agent.handle("chat_read", {"chat": "-100:246"}))["text"].splitlines()
+    assert one[0] == f"Frontend, Plans. Havola: {link}/246/<raqam>" and one[2] == "1 08:59 Bekzod: a"
 
 
 async def test_only_the_named_private_chat_is_open(made):

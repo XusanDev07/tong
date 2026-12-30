@@ -9,6 +9,7 @@ from telethon.sessions import MemorySession
 
 from tong import rich
 from tong.gateway import Gateway
+from tong.names import Target
 from tong.when import parse_moment
 
 from .test_agent import NOW, draft, made  # noqa: F401 - pytest fixture
@@ -37,7 +38,8 @@ class Client(TelegramClient):
             if isinstance(request.media, types.InputMediaUploadedDocument):
                 return types.MessageMediaDocument(document=types.Document(len(self.asked), 1, b"", None, request.media.mime_type, 1, 1, []))
             return types.MessageMediaPhoto(photo=types.Photo(len(self.asked), 1, b"", None, [], 1))
-        return None
+        ids = [item.random_id for item in getattr(request, "multi_media", ())] or [getattr(request, "random_id", 0)]
+        return types.Updates([types.UpdateMessageID(5 + n, key) for n, key in enumerate(ids)], [], [], None, 0)
 
     async def get_input_entity(self, peer):
         return types.InputPeerUser(peer, 0)
@@ -46,8 +48,8 @@ class Client(TelegramClient):
         self.uploaded.append((file.name, file.read()))
         return types.InputFile(1, 1, file.name, "")
 
-    def _get_response_message(self, ids, *_):
-        return [NS(id=5 + n) for n in range(len(ids))] if isinstance(ids, list) else NS(id=5)
+    def _get_response_message(self, *_):
+        return None
 
 
 @pytest.fixture
@@ -213,6 +215,44 @@ async def test_edit(tg):
     assert len(tg.client.asked) == 3
     await edit("izoh")
     assert tg.client.asked[-1].media is None  # rasm joyida qoladi
+
+
+async def test_reply(tg):
+    where = lambda: (tg.client.asked[-1].reply_to.reply_to_msg_id, tg.client.asked[-1].reply_to.top_msg_id)  # noqa: E731
+    await tg.send("x")
+    assert tg.client.asked[-1].reply_to is None
+    # Topik ichidagi javobda topik ham aytiladi: asl xabar o'chib qolsa ham General'ga tushib ketmaydi
+    for files in ([], tg.files[:1], tg.files[:2]):
+        for topic, reply, expected in ((246, None, (246, None)), (246, 9, (9, 246)), (1, 9, (9, None)), (None, 9, (9, None))):
+            await tg.send("x", files=files, topic=topic, reply=reply)
+            assert where() == expected
+
+
+async def test_reply_only_inside_the_same_topic(tg):
+    def found(topic=None):
+        reply = types.MessageReplyHeader(reply_to_msg_id=topic, forum_topic=True) if topic else None
+        return types.Message(id=9, peer_id=types.PeerUser(1), message="birinchi\nikkinchi", reply_to=reply)
+
+    async def get_messages(_, ids):
+        return tg.message if ids == 9 else None
+
+    tg.client.get_messages = get_messages
+    tg.gateway.targets = [Target("1", None, "Guruh"), Target("1", 246, "Guruh, Plans")]
+    ask = lambda topic, number=9: tg.gateway.replied({"id": "1", "topic": topic}, number)  # noqa: E731
+    tg.message = found(246)
+    assert await ask(246) == ""  # o'qishga ruxsat yo'q chatning matni chiqmaydi
+    tg.gateway.allowed = {"1:246"}
+    assert await ask(246) == "Noma'lum: birinchi ikkinchi"
+    for topic in (None, 1, 7):
+        with pytest.raises(rich.Bad, match=r"boshqa topikda: Guruh, Plans \| 1:246"):
+            await ask(topic)
+    with pytest.raises(rich.Bad, match="yo'q"):
+        await ask(246, 10)
+    tg.message = found()
+    await ask(None)
+    with pytest.raises(rich.Bad, match="boshqa topikda"):
+        await ask(246)
+    assert tg.client.asked == []
 
 
 async def test_tool(made, tg):  # noqa: F811

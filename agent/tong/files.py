@@ -52,7 +52,7 @@ def unpack(archive: Path) -> str:
     lines = [f"Ichida {len(found)} ta fayl, papkasi: {folder}"]
     lines += [f"{path.relative_to(folder)} ({size_label(path.stat().st_size)})" for path in found[:LISTED]]
     if len(found) > LISTED:
-        lines.append(f"yana {len(found) - LISTED} ta")
+        lines.append(f"[tong] yana {len(found) - LISTED} ta")
     return "\n".join(lines)
 
 

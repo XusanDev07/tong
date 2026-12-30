@@ -4,28 +4,47 @@ from collections.abc import Awaitable, Callable
 from pathlib import Path
 
 from . import compose, files as folder_files
-from .gateway import Gateway, Msg, refusal
+from .gateway import GENERAL, Gateway, Msg, refusal
 from .names import Target, exact, find
 from .when import parse_moment, parse_since, stamp
 
 MOST = 300
 LONG = 1500
+FOUND = 30
+TOPICS = 30
+NOTE = "[tong]"  # xabar emas, Tong'ning izohi: doim birinchi ustunda. Xabarning davom qatorlari esa suriladi
 
 
-def listing(title: str, rows: list[Msg], note: str = "") -> str:
-    """Sana faqat almashganda, havola bir marta sarlavhada yoziladi"""
+def _link(row: Msg, mixed: bool) -> str:
+    base = row.link.rsplit("/", 1)[0]
+    # Aralash o'qishda bitta topikning havolasi boshqasiga to'g'ri kelmaydi, topiksiz havola esa hammasiga ishlaydi
+    return base.rsplit("/", 1)[0] if mixed and row.topic_id not in (None, GENERAL) else base
+
+
+def listing(title: str, rows: list[Msg], note: str = "", topics: dict[int, str] | None = None) -> str:
+    """Sana faqat almashganda, havola bir marta sarlavhada yoziladi. topics: butun forum o'qilganda topiklar nomi"""
     if not rows:
         return f"{title}: bu vaqtda xabar yo'q."
-    linked = next((row.link for row in reversed(rows) if row.link and row.link.endswith(f"/{row.message_id}")), None)
-    lines, day = [f"{title}. Havola: {linked.rsplit('/', 1)[0]}/<raqam>" if linked else title], None
+    linked = next((row for row in reversed(rows) if row.link and row.link.endswith(f"/{row.message_id}")), None)
+    lines, day = [f"{title}. Havola: {_link(linked, topics is not None)}/<raqam>" if linked else title], None
+    if note:
+        lines.append(f"{NOTE} {note}")
+    names = {row.topic_id: (topics or {}).get(row.topic_id, str(row.topic_id)) for row in rows if topics is not None and row.topic_id}
+    if names:
+        lines.append(f"{NOTE} Topiklar: " + "; ".join(f"{name} | {rows[0].chat_id}:{topic}" for topic, name in names.items()))
     for row in rows:
         date, clock = stamp(row.at).split()
         if date != day:
             lines.append(f"-- {date}")
             day = date
         reply = f" >{row.reply_to}" if row.reply_to else ""
-        lines.append(f"{row.message_id}{reply} {clock} {row.sender}: {row.text[:LONG]}")
-    return "\n".join(lines) + note
+        topic = f" [{names[row.topic_id]}]" if row.topic_id in names else ""
+        first, *rest = row.text[:LONG].splitlines() or [""]
+        lines.append(f"{row.message_id}{reply} {clock}{topic} {' '.join(row.sender.split())}: {first}")
+        lines += [f"    {line}" if line.strip() else "" for line in rest]
+        if len(row.text) > LONG:
+            lines.append(f"{NOTE} {row.message_id}-xabar kesildi, to'lig'i {len(row.text)} belgi.")
+    return "\n".join(lines)
 
 
 def check_format(name: str | None) -> None:
@@ -67,21 +86,36 @@ class Tools:
                 raise ValueError("Bir nechta mos keldi: " + "; ".join(f"{place.title} ({place.id})" for place in found))
         raise ValueError("Topilmadi yoki yoqilmagan. Mavjud: " + "; ".join(place.title for place in places[:20]))
 
+    def topics(self, ref: str) -> dict[int, str]:
+        """Guruhning topiklari, oxirgi yozilgani oldinda. Topikning o'zi yoki oddiy guruh so'ralsa bo'sh"""
+        group = next((t.title for t in self.gateway.targets if t.ref == ref and not t.topic), "")
+        return {t.topic: t.title.removeprefix(f"{group}, ") for t in self.gateway.targets if t.topic and t.id == ref}
+
+    def show(self, place: Target, rows: list[Msg], note: str = "") -> str:
+        return listing(place.title, rows, note, None if ":" in place.id else self.topics(place.id))
+
     async def chats(self) -> str:
-        return "\n".join(f"{place.title} | {place.id}" for place in self.places()) or "Hali birorta chat yoqilmagan."
+        lines = []
+        for place in self.places():
+            lines.append(f"{place.title} | {place.id}")
+            topics = list(self.topics(place.id).items())
+            lines += [f"  {name} | {place.id}:{topic}" for topic, name in topics[:TOPICS]]
+            if len(topics) > TOPICS:
+                lines.append(f"{NOTE} yana {len(topics) - TOPICS} ta topik, nomi bilan ham o'qiladi")
+        return "\n".join(lines) or "Hali birorta chat yoqilmagan."
 
     async def read(self, chat: str, since: str = "24h", limit: int = 100) -> str:
         place = self.resolve(chat)
         most = max(1, min(int(limit), MOST))
         rows = await self.gateway.history(place.id, parse_since(since, self.clock()), most + 1)
-        return listing(place.title, rows[-most:], "\nBundan eskiroqlari ham bor." if len(rows) > most else "")
+        return self.show(place, rows[-most:], f"Eng yangi {most} ta xabar, bundan eskiroqlari ham bor." if len(rows) > most else "")
 
     async def search(self, query: str, chat: str | None = None, since: str = "30d") -> str:
         start = parse_since(since, self.clock())
         parts = []
         for place in [self.resolve(chat)] if chat else self.places():
-            if rows := await self.gateway.search(place.id, query, start, 30):
-                parts.append(listing(place.title, rows))
+            if rows := await self.gateway.search(place.id, query, start, FOUND + 1):
+                parts.append(self.show(place, rows[-FOUND:], f"Eng yangi {FOUND} ta topilgani, eskiroqlari ham bor." if len(rows) > FOUND else ""))
         return "\n\n".join(parts) or "Hech narsa topilmadi."
 
     async def file(self, chat: str, message: int) -> dict:
@@ -95,7 +129,7 @@ class Tools:
         return ValueError(f"Aniq mos nom yo'q, {what}. Nomzodlar: {names}. Qaysi biri ekanini egasidan so'rang, keyin `to` ga ref yozing.")
 
     async def send(self, to: str, text: str = "", send_at: str | None = None, format: str | None = None,  # noqa: A002 - tool parametri
-                   files: list[str] | None = None, hidden: bool = False) -> str:
+                   files: list[str] | None = None, hidden: bool = False, reply_to: int | None = None) -> str:
         check_format(format)
         look = {key: value for key, value in (("format", format), ("files", files), ("hidden", hidden)) if value}
         await asyncio.to_thread(self.gateway.prepare, text, look)
@@ -107,6 +141,14 @@ class Tools:
             raise ValueError(made["error"])
         if made["status"] != "approved":
             raise self.unsure(to, "xabar yuborilmadi")
+        answered = ""
+        if reply_to is not None:
+            look["reply"] = int(reply_to)
+            try:
+                quote = await self.gateway.replied(made["target"], look["reply"])
+            except Exception as error:
+                raise ValueError(f"{refusal(error) or 'Aloqa uzildi.'} Hech narsa yuborilmadi.") from error
+            answered = f" Javob berildi: {look['reply']}" + (f" ({quote[:80]})." if quote else ".")
         # Qoralama bilan birga saqlanadi: agent qayta yonsa ham yo'qolmaydi
         made["target"] |= look
         done = await self.deliver(made)
@@ -115,7 +157,7 @@ class Tools:
         if done["status"] != "sent":
             raise ValueError(f"Yuborilmadi. {done['error']}")
         number = f" Xabar raqami: {done['message']}." if done.get("message") else ""
-        return f"{'Rejalandi, ' + stamp(moment) + ' da ketadi' if moment else 'Yuborildi'}, kimga: {made['targetTitle']}.{number}"
+        return f"{'Rejalandi, ' + stamp(moment) + ' da ketadi' if moment else 'Yuborildi'}, kimga: {made['targetTitle']}.{number}{answered}"
 
     async def edit(self, to: str, text: str, message: int | None = None, format: str | None = None) -> str:  # noqa: A002 - tool parametri
         check_format(format)

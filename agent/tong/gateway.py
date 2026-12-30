@@ -345,22 +345,48 @@ class Gateway:
             return types.InputMediaDocument(utils.get_input_document(ready.document))
         return types.InputMediaPhoto(utils.get_input_photo(ready.photo), spoiler=hidden or None)
 
-    async def send(self, target: dict, text: str, schedule: int | None = None) -> int:
+    async def replied(self, target: dict, number: int) -> str:
+        """Javob beriladigan xabar aynan shu chat va topikda ekanini tekshiradi. Qaytadi: "kim: matn", o'qishga ruxsat bo'lmasa bo'sh"""
+        chat, topic = target["id"], target.get("topic") or GENERAL
+        message = await self.client.get_messages(await self.client.get_input_entity(int(chat)), ids=number)
+        if not message:
+            raise rich.Bad("Bu chatda bunday raqamli xabar yo'q.")
+        if (real := topic_of(message)) != topic:
+            title = next((f"{t.title} | " for t in self.targets if (t.id, t.topic) == (chat, real)), "")
+            raise rich.Bad(f"{number}-xabar boshqa topikda: {title}{chat}:{real}. `to` ga shu topik ref'ini yozing.")
+        if not self.is_allowed(chat, real):
+            return ""
+        who = "Men" if message.out else utils.get_display_name(message.sender) if message.sender else "Noma'lum"
+        return " ".join(f"{who}: {text_of(message)}".split())
+
+    @staticmethod
+    def _reply_to(topic: int | None, number: int | None) -> types.InputReplyToMessage | None:
+        """Topikka oddiy yozish ham texnik jihatdan topikka "javob". Topik ichidagi javobda ikkala raqam ham aytiladi (Telethon buni bilmaydi)"""
+        topic = topic if topic != GENERAL else None
+        if not number:
+            return types.InputReplyToMessage(topic) if topic else None
+        return types.InputReplyToMessage(number, top_msg_id=topic)
+
+    async def send(self, target: dict, text: str, schedule: int | None = None) -> int | None:
+        """target: `Target.as_dict()` va format, files, hidden, reply"""
         text, marks, files = await asyncio.to_thread(self.prepare, text or "", target)
-        when = datetime.fromtimestamp(schedule, UTC) if schedule else None
         entity = await self.client.get_input_entity(int(target["id"]))
-        topic = target.get("topic")
         media = [await self._upload(entity, file, bool(target.get("hidden"))) for file in files]
-        options = {"parse_mode": None, "formatting_entities": marks, "schedule": when, "reply_to": topic if topic and topic != GENERAL else None}
-        if len(media) == 1:
-            return (await self.client.send_file(entity, media[0], caption=text, **options)).id
-        if media:
+        options = {"reply_to": self._reply_to(target.get("topic"), target.get("reply")),
+                   "schedule_date": datetime.fromtimestamp(schedule, UTC) if schedule else None}
+        if len(media) > 1:
             # Rasmlarda izoh birinchisida, hujjatlarda oxirgisida: Telegram shunda uni albom tagida ko'rsatadi
             at = len(media) - 1 if isinstance(media[0], types.InputMediaDocument) else 0
-            options["formatting_entities"] = [marks or [] if n == at else [] for n in range(len(media))]
-            sent = await self.client.send_file(entity, media, caption=[text if n == at else "" for n in range(len(media))], **options)
-            return sent[at].id
-        return (await self.client.send_message(entity, text, **options)).id
+            items = [types.InputSingleMedia(item, text if n == at else "", entities=marks if n == at else None) for n, item in enumerate(media)]
+            request, key = functions.messages.SendMultiMediaRequest(entity, items, **options), items[at].random_id
+        else:
+            request = functions.messages.SendMediaRequest(entity, media[0], text, entities=marks, **options) if media \
+                else functions.messages.SendMessageRequest(entity, text, entities=marks, **options)
+            key = request.random_id
+        done = await self.client(request)
+        if isinstance(done, types.UpdateShortSentMessage):
+            return done.id
+        return next((update.id for update in getattr(done, "updates", ()) if isinstance(update, types.UpdateMessageID) and update.random_id == key), None)
 
     async def edit(self, target: dict, message_id: int, text: str) -> None:
         """Faqat egasining o'z xabari. Matn butunlay almashadi, rasm joyida qoladi."""
